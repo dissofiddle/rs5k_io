@@ -1,0 +1,44 @@
+name: Update ReaPack index
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+
+jobs:
+  index:
+    # Only the public repo publishes an index (the private repo carries a copy
+    # of this file so release_to_public.sh can ship it).
+    if: github.repository == 'dissofiddle/rs5k_io'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0  # full history required by reapack-index
+
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: '3.3'
+
+      # pandoc converts the @about markdown into the RTF shown in ReaPack
+      - run: sudo apt-get update && sudo apt-get install -y pandoc
+
+      - run: gem install reapack-index
+
+      # --rebuild: index every version found in the git history.
+      # The default URL template (auto) points each version at its own
+      # commit, so older versions stay downloadable.
+      - run: |
+          reapack-index --rebuild --no-commit --no-progress \
+            --name "rs5k_io" \
+            --ignore track_templates \
+            --output index.xml
+
+      - name: Commit and push index
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add index.xml
+          git diff --staged --quiet || (git commit -m "Update ReaPack index" && git push)

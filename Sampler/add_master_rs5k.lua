@@ -1,6 +1,6 @@
 -- @description Add a master RS5k instance to control ADSR of all RS5k on selected track
--- @author Baldwin-disso
--- @version 0.2
+-- @author dissofiddle
+-- @version 0.4
 -- @about
 --   Adds a "ghost" RS5k instance (no sample) to the selected track and links
 --   the ADSR parameters of all existing instances to this master via REAPER's
@@ -9,6 +9,13 @@
 --
 --   The master is initialized with the parameter values of the first slave,
 --   so adding it doesn't reset the current sound.
+--
+--   On launch it asks whether to also link sample start, sample end and loop
+--   start. Answer No (keep per-sample trims) when the samples were trimmed
+--   one by one, e.g. after an SFZ import with offset/end/loop_start: linking
+--   makes every sample take the first sample's values. Start and end are
+--   fractions of each file's length, so samples of different lengths are
+--   cut at different times.
 
 for key in pairs(reaper) do _G[key] = reaper[key] end
 
@@ -32,6 +39,14 @@ local PARAMS_TO_LINK = {
   26,  -- release (note-off)
   27,  -- use note-off release override
   29,  -- portamento
+}
+
+-- Linked only if the user says so (see @about): these overwrite per-sample
+-- trims with the first sample's values.
+local OPTIONAL_LINKS = {
+  13,  -- sample start offset
+  14,  -- sample end offset
+  23,  -- loop start offset
 }
 
 
@@ -156,13 +171,21 @@ local function main()
     return
   end
 
-  -- Find existing RS5k instances; record position of first slave
+  -- Find existing RS5k instances; record position of first slave.
+  -- A track that already has a master is left alone: adding a second one
+  -- would stack a second set of links on every slave.
   local first_slave = nil
   local rs5k_count  = 0
   for i = 0, reaper.TrackFX_GetCount(track) - 1 do
     local _, p3 = reaper.TrackFX_GetParamName(track, i, 3, '')
     local _, p4 = reaper.TrackFX_GetParamName(track, i, 4, '')
     if p3 and p4 and p3:find('range') and p4:find('range') then
+      local _, name = reaper.TrackFX_GetNamedConfigParm(track, i, 'renamed_name')
+      if name == 'MASTER' then
+        reaper.MB('This track already has a MASTER RS5k instance.\n' ..
+          'Delete it first to create a new one.', 'Master RS5k', 0)
+        return
+      end
       if not first_slave then first_slave = i end
       rs5k_count = rs5k_count + 1
     end
@@ -171,6 +194,16 @@ local function main()
   if rs5k_count == 0 then
     reaper.MB('No RS5k instance found on the selected track.', 'Master RS5k', 0)
     return
+  end
+
+  local ans = reaper.MB(
+    'Also link sample start, sample end and loop start to the master?\n\n' ..
+    'Yes: every sample takes the first sample\'s start, end and loop start.\n' ..
+    'No: keep each sample\'s own trims (recommended after an SFZ import).',
+    'Master RS5k', 3)
+  if ans == 2 then return end -- Cancel
+  if ans == 6 then
+    for _, param in ipairs(OPTIONAL_LINKS) do PARAMS_TO_LINK[#PARAMS_TO_LINK + 1] = param end
   end
 
   -- Read PARAMS_TO_LINK values from the first slave so master can start there

@@ -1,10 +1,25 @@
 -- @description Import SFZ file as ReaSamplOmatic5000 instances
--- @author Baldwin-disso
--- @version 0.1
+-- @author dissofiddle
+-- @version 0.4
 -- @about
 --   Parses a SFZ file and creates one RS5k instance per region on the selected track.
 --   If the SFZ has multiple <group> sections, each group becomes an FX Container.
---   Supported opcodes: sample, lokey, hikey, pitch_keycenter, lovel, hivel, offset, end
+--   Supported opcodes: sample, lokey, hikey, pitch_keycenter, lovel, hivel, offset, end,
+--   loop_mode, loop_start/loop_end (legacy loopstart/loopend accepted too),
+--   seq_position/seq_length (round-robin), loop_crossfade, volume, pan,
+--   amp_veltrack (missing = SFZ default 100: full velocity sensitivity),
+--   transpose, tune, pitch_keytrack (0 = "ignore note" mode), ampeg_attack,
+--   ampeg_decay, ampeg_sustain, ampeg_release, polyphony, bend_up/bend_down.
+--
+--   seq_position/seq_length: regions sharing the same note and velocity zone
+--   become separate RS5k instances chained with a probability of 1/N, 1/(N-1)…
+--   1, round-robin mode on and "filter played notes" on.
+--
+--   loop_mode=loop_continuous or loop_sustain enables RS5k's loop (param 12) and sets
+--   loop start (param 23). RS5k has no separate loop-end parameter — it reuses the
+--   sample-end param (14), so loop_end overrides a plain 'end' opcode when loop is on.
+--   RS5k can't distinguish loop_continuous from loop_sustain (a single on/off toggle),
+--   so both map to the same behavior.
 
 for key in pairs(reaper) do _G[key] = reaper[key] end
 
@@ -204,7 +219,23 @@ local function resolve_path(sfz_dir, sample_path)
   if sample_path:match('^[A-Za-z]:') or sample_path:match('^/') then
     return sample_path -- already absolute
   end
-  return sfz_dir .. '/' .. sample_path
+  -- Join, then collapse '.' and '..' components so RS5k gets a clean path
+  -- (exports write '../' when the SFZ sits below the samples' folder).
+  local joined = sfz_dir:gsub('\\', '/') .. '/' .. sample_path
+  local lead = joined:match('^/') and '/' or ''
+  local out = {}
+  for part in joined:gmatch('[^/]+') do
+    if part == '..' then
+      if #out > 0 and out[#out] ~= '..' and not out[#out]:match('^%a:$') then
+        table.remove(out)
+      else
+        out[#out + 1] = part
+      end
+    elseif part ~= '.' then
+      out[#out + 1] = part
+    end
+  end
+  return lead .. table.concat(out, '/')
 end
 
 -- ---------------------------------------------------------------------------
@@ -225,6 +256,88 @@ local function is_balanced(vel_vals)
     if math.abs(v - math.floor(i * 127 / n + 0.5)) > tolerance then return false end
   end
   return true
+end
+
+-- ---------------------------------------------------------------------------
+-- Extra opcodes → RS5k parameters. Scales measured in REAPER 7.78 with
+-- tests/tools/probe_rs5k_params.lua (see tests/tools/probe_output.txt):
+--   volume (dB)            → param 0,  amplitude = 2*norm (0.5 = 0 dB, max +6 dB)
+--   pan (-100..100)        → param 1,  0..1, 0.5 = centre
+--   transpose + tune/100   → param 15, semitones = 160*norm - 80 (±80)
+--   polyphony              → param 8,  voices = 1 + 63*norm (1..64)
+--   ampeg_attack (s)       → param 9,  ms = 2000*norm (max 2 s)
+--   ampeg_decay (s)        → param 24, ms = 10 + 14990*norm (10 ms..15 s)
+--   ampeg_sustain (%)      → param 25, amplitude = 2*norm (100 % = 0 dB)
+--   ampeg_release (s)      → param 10, ms = 2000*norm (max 2 s); longer
+--                            releases use param 26 (max 4 s) with override 27
+--   pitch_keytrack=0       → MODE 1 ("ignore note": same pitch on every key)
+--   loop_crossfade (s)     → param 22, ms = 1000*norm (max 1 s)
+-- Missing opcodes leave the RS5k values set by the importer untouched.
+-- ---------------------------------------------------------------------------
+local LOOP_START_MAX_S = 30
+
+local function clamp01(x) return math.max(0, math.min(1, x)) end
+
+-- Value used when a region has no amp_veltrack: the SFZ standard default
+-- (full velocity sensitivity). rs5k_io exports always write the opcode.
+local DEFAULT_AMP_VELTRACK = 100
+
+-- Number of regions whose volume exceeded RS5k's +6 dB maximum (reported)
+local volume_clipped = 0
+
+local function apply_extra_opcodes(track, fx, region)
+  local function set(i, v) reaper.TrackFX_SetParamNormalized(track, fx, i, clamp01(v)) end
+  local n = function(k) return tonumber(region[k]) end
+
+  -- Volume goes on the RS5k instance only (the track volume is not touched),
+  -- so exports that folded each track's volume in keep their balance.
+  if n('volume') then
+    if n('volume') > 6.05 then volume_clipped = volume_clipped + 1 end
+    set(0, (10 ^ (n('volume') / 20)) / 2)
+  end
+  if n('pan') then set(1, (n('pan') + 100) / 200) end
+
+  -- amp_veltrack (-100..100) → param 2 "Gain for minimum velocity":
+  -- amplitude at the lowest velocity = 1 - veltrack/100 (100 → -inf,
+  -- 0 → 0 dB, -100 → +6 dB). A missing opcode means SFZ's default.
+  local veltrack = n('amp_veltrack') or DEFAULT_AMP_VELTRACK
+  veltrack = math.max(-100, math.min(100, veltrack))
+  set(2, (1 - veltrack / 100) / 2)
+
+  if n('transpose') or n('tune') then
+    local semis = (n('transpose') or 0) + (n('tune') or 0) / 100
+    set(15, (math.max(-80, math.min(80, semis)) + 80) / 160)
+  end
+
+  -- Pitchbend range: RS5k has one symmetric range (param 16, 0..12
+  -- semitones); take the larger of bend_up / |bend_down| (cents).
+  if n('bend_up') or n('bend_down') then
+    local cents = math.max(math.abs(n('bend_up') or 0), math.abs(n('bend_down') or 0))
+    set(16, math.min(1200, cents) / 1200)
+  end
+
+  if n('polyphony') then set(8, (math.max(1, math.min(64, n('polyphony'))) - 1) / 63) end
+  if n('ampeg_attack') then set(9, n('ampeg_attack') * 1000 / 2000) end
+  if n('ampeg_decay') then set(24, (n('ampeg_decay') * 1000 - 10) / 14990) end
+  if n('ampeg_sustain') then set(25, math.max(0, math.min(100, n('ampeg_sustain'))) / 100 / 2) end
+
+  local rel = n('ampeg_release')
+  if rel then
+    if rel <= 2 then
+      set(10, rel * 1000 / 2000)
+      set(27, 0)
+    else
+      set(10, 1)
+      set(26, rel * 1000 / 4000)
+      set(27, 1)
+    end
+  end
+
+  if n('pitch_keytrack') == 0 then
+    reaper.TrackFX_SetNamedConfigParm(track, fx, 'MODE', 1)
+  end
+
+  if n('loop_crossfade') then set(22, n('loop_crossfade')) end
 end
 
 -- ---------------------------------------------------------------------------
@@ -263,15 +376,32 @@ local function add_rs5k_filelist_from_regions(track, add_fx_fn, regions, sfz_dir
   reaper.TrackFX_SetParamNormalized(track, rs5k, 17, lovel / 127)
   reaper.TrackFX_SetParamNormalized(track, rs5k, 18, hivel / 127)
 
+  local loop_mode = (r1['loop_mode'] or ''):lower()
+  local one_shot  = loop_mode == 'one_shot'
+  -- RS5k's loop (param 12) only has an effect when note-offs are obeyed (its own
+  -- label says "Loop (requires note-offs)"), so one_shot and loop are mutually
+  -- exclusive here.
+  local is_loop = (not one_shot) and (loop_mode == 'loop_continuous' or loop_mode == 'loop_sustain')
   reaper.TrackFX_SetParamNormalized(track, rs5k, 2, 0.5) -- 0 dB, no velocity-gain sensitivity
   reaper.TrackFX_SetParamNormalized(track, rs5k, 9, 0)   -- attack
-  reaper.TrackFX_SetParamNormalized(track, rs5k, 11, 1)  -- obey note-offs
+  reaper.TrackFX_SetParamNormalized(track, rs5k, 11, one_shot and 0 or 1)
+  reaper.TrackFX_SetParamNormalized(track, rs5k, 12, is_loop and 1 or 0)
+  apply_extra_opcodes(track, rs5k, r1)
   reaper.TrackFX_SetOpen(track, rs5k, false)
 
-  -- Sample start/end offset from first region (all regions share the same note zone)
-  local offset_smp = tonumber(r1['offset'])
-  local end_smp    = tonumber(r1['end'])
-  if (offset_smp and offset_smp > 0) or (end_smp and end_smp > 0) then
+  -- Sample start/end offset from first region (all regions share the same note zone).
+  -- RS5k has no separate loop-end param — it reuses the sample-end param (14) as the
+  -- loop boundary, so loop_end (when loop is active) takes priority over a plain
+  -- 'end' opcode. Loop start is param 23, same normalized-fraction-of-duration scale
+  -- as params 13/14 (assumed from the param naming/UI parallel with "Sample start
+  -- offset" — not independently re-verified against a non-zero value in real REAPER).
+  local offset_smp     = tonumber(r1['offset'])
+  local end_smp         = tonumber(r1['end'])
+  local loop_start_smp = is_loop and tonumber(r1['loop_start'] or r1['loopstart']) or nil
+  local loop_end_smp     = is_loop and tonumber(r1['loop_end']   or r1['loopend'])   or nil
+  if loop_end_smp then end_smp = loop_end_smp end
+
+  if (offset_smp and offset_smp > 0) or (end_smp and end_smp > 0) or loop_start_smp then
     local sample = r1['sample']
     local abs_path = sample and resolve_path(sfz_dir, sample) or ''
     if abs_path ~= '' then
@@ -288,6 +418,12 @@ local function add_rs5k_filelist_from_regions(track, add_fx_fn, regions, sfz_dir
             end
             if end_smp and end_smp > 0 then
               reaper.TrackFX_SetParamNormalized(track, rs5k, 14, end_smp / total)
+            end
+            if loop_start_smp then
+              -- Param 23 is a time (0..30 s) counted from the sample start offset
+              local rel = math.max(0, loop_start_smp - (offset_smp or 0))
+              reaper.TrackFX_SetParamNormalized(track, rs5k, 23,
+                clamp01(rel / sr / LOOP_START_MAX_S))
             end
           end
         end
@@ -365,10 +501,26 @@ local function add_rs5k_from_region(track, add_fx_fn, region, sfz_dir)
   reaper.TrackFX_SetParamNormalized(track, rs5k, 6, pitch_norm(hikey))
 
   -- Sample start/end offsets: params 13 and 14, normalized fraction of sample duration.
-  -- SFZ 'offset' and 'end' are in samples; convert via the file's total sample count.
-  local offset_smp = tonumber(region['offset'])
-  local end_smp    = tonumber(region['end'])
-  if (offset_smp and offset_smp > 0) or (end_smp and end_smp and end_smp > 0) then
+  -- SFZ 'offset'/'end' are in samples; convert via the file's total sample count.
+  -- RS5k has no separate loop-end param — it reuses the sample-end param (14) as the
+  -- loop boundary, so loop_end (when loop is active) takes priority over a plain
+  -- 'end' opcode. Loop start is param 23, same normalized-fraction-of-duration scale
+  -- as params 13/14 (assumed from the param naming/UI parallel with "Sample start
+  -- offset" — not independently re-verified against a non-zero value in real REAPER).
+  local loop_mode = (region['loop_mode'] or ''):lower()
+  local one_shot  = loop_mode == 'one_shot'
+  -- RS5k's loop (param 12) only has an effect when note-offs are obeyed (its own
+  -- label says "Loop (requires note-offs)"), so one_shot and loop are mutually
+  -- exclusive here.
+  local is_loop = (not one_shot) and (loop_mode == 'loop_continuous' or loop_mode == 'loop_sustain')
+
+  local offset_smp     = tonumber(region['offset'])
+  local end_smp         = tonumber(region['end'])
+  local loop_start_smp = is_loop and tonumber(region['loop_start'] or region['loopstart']) or nil
+  local loop_end_smp     = is_loop and tonumber(region['loop_end']   or region['loopend'])   or nil
+  if loop_end_smp then end_smp = loop_end_smp end
+
+  if (offset_smp and offset_smp > 0) or (end_smp and end_smp > 0) or loop_start_smp then
     local sample = region['sample']
     local abs_path = sample and resolve_path(sfz_dir, sample) or ''
     if abs_path ~= '' then
@@ -386,17 +538,25 @@ local function add_rs5k_from_region(track, add_fx_fn, region, sfz_dir)
             if end_smp and end_smp > 0 then
               reaper.TrackFX_SetParamNormalized(track, rs5k, 14, end_smp / total)
             end
+            if loop_start_smp then
+              -- Param 23 is a time (0..30 s) counted from the sample start offset
+              local rel = math.max(0, loop_start_smp - (offset_smp or 0))
+              reaper.TrackFX_SetParamNormalized(track, rs5k, 23,
+                clamp01(rel / sr / LOOP_START_MAX_S))
+            end
           end
         end
       end
     end
   end
 
-  -- Default: obey note-offs on, attack = 0, gain min vel = -inf (one sample per region)
   reaper.TrackFX_SetParamNormalized(track, rs5k,  2, 0.5) -- 0 dB, no velocity-gain sensitivity
-  reaper.TrackFX_SetParamNormalized(track, rs5k,  9, 0) -- attack 0
-  reaper.TrackFX_SetParamNormalized(track, rs5k, 11, 1) -- obey note-offs
+  reaper.TrackFX_SetParamNormalized(track, rs5k,  9, 0)   -- attack 0
+  reaper.TrackFX_SetParamNormalized(track, rs5k, 11, one_shot and 0 or 1)
+  reaper.TrackFX_SetParamNormalized(track, rs5k, 12, is_loop and 1 or 0)
+  apply_extra_opcodes(track, rs5k, region)
   reaper.TrackFX_SetOpen(track, rs5k, false)
+  return rs5k
 end
 
 -- ---------------------------------------------------------------------------
@@ -493,23 +653,64 @@ local function main()
 
     for _, zk in ipairs(zone_order) do
       local zg = zone_map[zk]
-      if #zg.regions > 1 then
-        table.sort(zg.regions, function(a, b)
+
+      -- Sub-group by exact velocity range first: round-robin only ties
+      -- together regions that share lovel/hivel (same zone), exactly as
+      -- assign_rr_positions grouped them on export. Grouping by note alone
+      -- would merge independent round-robin chains from different velocity
+      -- layers (each restarting seq_position at 1) into one bogus chain.
+      local vel_buckets, vel_order = {}, {}
+      for _, r in ipairs(zg.regions) do
+        local vk = (r['lovel'] or '0') .. '-' .. (r['hivel'] or '127')
+        if not vel_buckets[vk] then vel_buckets[vk] = {}; table.insert(vel_order, vk) end
+        table.insert(vel_buckets[vk], r)
+      end
+
+      -- Non-round-robin buckets fall through to the note-wide FILE-list /
+      -- individual-region logic below, same as before.
+      local singles = {}
+      for _, vk in ipairs(vel_order) do
+        local bucket = vel_buckets[vk]
+        local bucket_rr = false
+        for _, r in ipairs(bucket) do
+          if r['seq_position'] then bucket_rr = true; break end
+        end
+
+        if bucket_rr and #bucket > 1 then
+          table.sort(bucket, function(a, b)
+            return (tonumber(a['seq_position']) or 999) < (tonumber(b['seq_position']) or 999)
+          end)
+          local n = #bucket
+          for i, region in ipairs(bucket) do
+            local rs5k_idx = add_rs5k_from_region(track, add_fx_fn, region, sfz_dir)
+            if rs5k_idx and rs5k_idx >= 0 then
+              reaper.TrackFX_SetParamNormalized(track, rs5k_idx, 19, 1 / (n - i + 1))
+              reaper.TrackFX_SetParamNormalized(track, rs5k_idx, 20, 1)
+              reaper.TrackFX_SetParamNormalized(track, rs5k_idx, 21, 1)
+            end
+          end
+        else
+          for _, r in ipairs(bucket) do table.insert(singles, r) end
+        end
+      end
+
+      if #singles > 1 then
+        table.sort(singles, function(a, b)
           return (tonumber(a['hivel']) or 127) < (tonumber(b['hivel']) or 127)
         end)
         local hivel_vals = {}
-        for _, r in ipairs(zg.regions) do
+        for _, r in ipairs(singles) do
           table.insert(hivel_vals, tonumber(r['hivel']) or 127)
         end
         if is_layer_mode(hivel_vals) or is_balanced(hivel_vals) then
-          add_rs5k_filelist_from_regions(track, add_fx_fn, zg.regions, sfz_dir)
+          add_rs5k_filelist_from_regions(track, add_fx_fn, singles, sfz_dir)
         else
-          for _, region in ipairs(zg.regions) do
+          for _, region in ipairs(singles) do
             add_rs5k_from_region(track, add_fx_fn, region, sfz_dir)
           end
         end
-      else
-        add_rs5k_from_region(track, add_fx_fn, zg.regions[1], sfz_dir)
+      elseif #singles == 1 then
+        add_rs5k_from_region(track, add_fx_fn, singles[1], sfz_dir)
       end
     end
   end
@@ -519,10 +720,12 @@ local function main()
 
   local total = 0
   for _, g in ipairs(groups) do total = total + #g.regions end
-  reaper.MB(
-    string.format('%d group(s), %d region(s) imported.', #groups, total),
-    'SFZ Import', 0
-  )
+  local msg = string.format('%d group(s), %d region(s) imported.', #groups, total)
+  if volume_clipped > 0 then
+    msg = msg .. string.format('\n%d region(s) had a volume above +6 dB (RS5k maximum): set to +6 dB.',
+      volume_clipped)
+  end
+  reaper.MB(msg, 'SFZ Import', 0)
 end
 
 main()
