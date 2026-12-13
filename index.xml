@@ -1,0 +1,161 @@
+<?xml version="1.0" encoding="utf-8"?>
+<index version="1" name="rs5k_io" commit="8c7a8a04ec5d9853c3cad59e0e0f2fcc27618e2a">
+  <category name="Sampler">
+    <reapack name="add_master_rs5k.lua" type="script" desc="Add a master RS5k instance to control ADSR of all RS5k on selected track">
+      <metadata>
+        <description><![CDATA[{\rtf1\ansi\deff0{\fonttbl{\f0 \fswiss Helvetica;}{\f1 \fmodern Courier;}}
+{\colortbl;\red255\green0\blue0;\red0\green0\blue255;}
+\widowctrl\hyphauto
+
+{\pard \ql \f0 \sa180 \li0 \fi0 Adds a "ghost" RS5k instance (no sample) to the selected track and links the ADSR parameters of all existing instances to this master via REAPER's PROGRAMENV/PLINK system. Editing attack/decay/sustain/release on the master updates all slave instances.\par}
+{\pard \ql \f0 \sa180 \li0 \fi0 The master is initialized with the parameter values of the first slave, so adding it doesn't reset the current sound.\par}
+{\pard \ql \f0 \sa180 \li0 \fi0 On launch it asks whether to also link sample start, sample end and loop start. Answer No (keep per-sample trims) when the samples were trimmed one by one, e.g. after an SFZ import with offset/end/loop_start: linking makes every sample take the first sample's values. Start and end are fractions of each file's length, so samples of different lengths are cut at different times.\par}
+}
+]]></description>
+      </metadata>
+      <version name="0.4" author="dissofiddle" time="2026-12-13T15:45:12Z">
+        <source main="main">https://github.com/dissofiddle/rs5k_io/raw/8c7a8a04ec5d9853c3cad59e0e0f2fcc27618e2a/Sampler/add_master_rs5k.lua</source>
+      </version>
+    </reapack>
+    <reapack name="drumsamples_to_rs5k.lua" type="script" desc="Map a drum kit folder to ReaSamplOmatic5000 instances">
+      <metadata>
+        <description><![CDATA[{\rtf1\ansi\deff0{\fonttbl{\f0 \fswiss Helvetica;}{\f1 \fmodern Courier;}}
+{\colortbl;\red255\green0\blue0;\red0\green0\blue255;}
+\widowctrl\hyphauto
+
+{\pard \ql \f0 \sa180 \li0 \fi0 Scans a folder for drum samples, detects instrument type from filenames, and creates one RS5k instance per MIDI note.\par}
+{\pard \ql \f0 \sa180 \li0 \fi0 Velocity tokens: v, vel, or l (e.g. vel1, v80, l2). Round-robin tokens: rr (e.g. rr1). Pad tokens: pad (e.g. pad1) \u8212- bypasses keyword category detection entirely and assigns the fixed note 36 + (n-1): pad1=36, pad2=37, etc. Pad tags have priority: a keyword-detected instrument whose note is taken by a padN moves to the category's next free note, or to the overflow range (82+) if none is left.\par}
+{\pard \ql \f0 \sa180 \li0 \fi0 Within a category (or a shared padN), files are grouped into "instruments": two files belong to the same instrument if the only difference between their names (once the category keyword is ignored) is velocity/round-robin tokens. Different instruments are distributed one per target note; if there are more instruments than notes for a category, the extras spill onto notes above the GM drum range (82+), same as unrecognized files \u8212- velocity/round-robin layering is preserved on overflow.\par}
+{\pard \ql \f0 \sa180 \li0 \fi0 Files sharing the same padN must otherwise share the same name (only vel/rr tokens may differ) \u8212- a mismatch is a naming error and aborts the script before anything is created or modified on the track.\par}
+{\pard \ql \f0 \sa180 \li0 \fi0 Any existing RS5k instances on the selected track are removed first.\par}
+}
+]]></description>
+      </metadata>
+      <version name="0.5" author="dissofiddle" time="2026-12-13T15:45:12Z">
+        <source main="main">https://github.com/dissofiddle/rs5k_io/raw/8c7a8a04ec5d9853c3cad59e0e0f2fcc27618e2a/Sampler/drumsamples_to_rs5k.lua</source>
+      </version>
+    </reapack>
+    <reapack name="drumsamples_to_sfz.lua" type="script" desc="Create SFZ from drum kit samples">
+      <metadata>
+        <description><![CDATA[{\rtf1\ansi\deff0{\fonttbl{\f0 \fswiss Helvetica;}{\f1 \fmodern Courier;}}
+{\colortbl;\red255\green0\blue0;\red0\green0\blue255;}
+\widowctrl\hyphauto
+
+{\pard \ql \f0 \sa180 \li0 \fi0 Scans a folder for drum samples, detects instrument type from filenames, and writes a SFZ file. No track needed, no RS5k instances created.\par}
+{\pard \ql \f0 \sa180 \li0 \fi0 After choosing the output path, asks whether to save copies of the referenced sample files into a subfolder next to the SFZ (named after the SFZ's own basename, e.g. besh.sfz -> besh/) \u8212- makes the export self-contained and portable. Declining keeps the original behavior (paths written relative to the SFZ, using ../ when needed; absolute only across different drives).\par}
+{\pard \ql \f0 \sa180 \li0 \fi0 Velocity tokens: v, vel, or l (e.g. vel1, v80, l2). Round-robin tokens: rr (e.g. rr1). Pad tokens: pad (e.g. pad1) \u8212- bypasses keyword category detection entirely and assigns the fixed note 36 + (n-1): pad1=36, pad2=37, etc. Pad tags have priority: a keyword-detected instrument whose note is taken by a padN moves to the category's next free note, or to the overflow range (82+) if none is left.\par}
+{\pard \ql \f0 \sa180 \li0 \fi0 Within a category (or a shared padN), files are grouped into "instruments": two files belong to the same instrument if the only difference between their names (once the category keyword is ignored) is velocity/round-robin tokens. Different instruments are distributed one per target note; if there are more instruments than notes for a category, the extras spill onto notes above the GM drum range (82+), same as unrecognized files \u8212- velocity/round-robin layering is preserved on overflow.\par}
+{\pard \ql \f0 \sa180 \li0 \fi0 Files sharing the same padN must otherwise share the same name (only vel/rr tokens may differ) \u8212- a mismatch is a naming error and aborts the script before anything is written.\par}
+}
+]]></description>
+      </metadata>
+      <version name="0.4" author="dissofiddle" time="2026-12-13T15:45:12Z">
+        <source main="main">https://github.com/dissofiddle/rs5k_io/raw/8c7a8a04ec5d9853c3cad59e0e0f2fcc27618e2a/Sampler/drumsamples_to_sfz.lua</source>
+      </version>
+    </reapack>
+    <reapack name="multisamples_to_rs5k.lua" type="script" desc="Auto-map samples to ReaSamplOmatic5000 instances">
+      <metadata>
+        <description><![CDATA[{\rtf1\ansi\deff0{\fonttbl{\f0 \fswiss Helvetica;}{\f1 \fmodern Courier;}}
+{\colortbl;\red255\green0\blue0;\red0\green0\blue255;}
+\widowctrl\hyphauto
+
+{\pard \ql \f0 \sa180 \li0 \fi0 Auto-detects note, velocity, and round-robin in filenames, with no separator required for the note (underscore, space, camelCase, or none).\par}
+{\pard \ql \f0 \sa180 \li0 \fi0 Velocity tokens: v, vel, or l (e.g. vel1, v80, l2). Round-robin tokens: rr (e.g. rr1). A bare number with no such prefix is only ever read as a note (fallback when no letter-note like C4/D#3 is found) \u8212- never as velocity/RR.\par}
+{\pard \ql \f0 \sa180 \li0 \fi0 If every file shares the exact same note (or no note at all), that's treated as a single instrument with only velocity/round-robin variation, mapped across the whole keyboard [0-127] rather than failing. If no note information exists at all, a dialog asks for a root note (default C3).\par}
+{\pard \ql \f0 \sa180 \li0 \fi0 Velocity modes (based on the set of detected velocity values): Layer indices (vel1, vel2\u8230 ?) or balanced values (vel42, vel85, vel127): samples loaded as a FILE list per note zone (RS5k splits evenly), unless round-robin is also present, in which case explicit equal-width velocity zones are used instead (FILE list cannot express round-robin). Custom/unbalanced ranges (vel40, vel100, vel127): separate RS5k instance per layer, velocity value = upper bound of its zone.\par}
+{\pard \ql \f0 \sa180 \li0 \fi0 Round-robin: samples sharing the same note (and velocity zone, if any) that differ only by their rr token become separate RS5k instances with a probability chain (1/N, 1/(N-1)\u8230 ? 1), round-robin mode on, and "filter played notes" on.\par}
+{\pard \ql \f0 \sa180 \li0 \fi0 Any existing RS5k instances on the selected track are removed first.\par}
+}
+]]></description>
+      </metadata>
+      <version name="0.9" author="dissofiddle" time="2026-12-13T15:45:12Z">
+        <source main="main">https://github.com/dissofiddle/rs5k_io/raw/8c7a8a04ec5d9853c3cad59e0e0f2fcc27618e2a/Sampler/multisamples_to_rs5k.lua</source>
+      </version>
+    </reapack>
+    <reapack name="multisamples_to_sfz.lua" type="script" desc="Create SFZ from samples (auto-detect note/velocity/round-robin)">
+      <metadata>
+        <description><![CDATA[{\rtf1\ansi\deff0{\fonttbl{\f0 \fswiss Helvetica;}{\f1 \fmodern Courier;}}
+{\colortbl;\red255\green0\blue0;\red0\green0\blue255;}
+\widowctrl\hyphauto
+
+{\pard \ql \f0 \sa180 \li0 \fi0 Detects note, velocity, and round-robin in filenames (no separator required for the note), computes zones, and writes a SFZ file directly. No track needed, no RS5k instances created.\par}
+{\pard \ql \f0 \sa180 \li0 \fi0 After choosing the output path, asks whether to save copies of the referenced sample files into a subfolder next to the SFZ (named after the SFZ's own basename, e.g. besh.sfz -> besh/) \u8212- makes the export self-contained and portable. Declining keeps the original behavior (paths written relative to the SFZ, using ../ when needed; absolute only across different drives).\par}
+{\pard \ql \f0 \sa180 \li0 \fi0 Velocity tokens: v, vel, or l (e.g. vel1, v80, l2). Round-robin tokens: rr (e.g. rr1). A bare number with no such prefix is only ever read as a note (fallback when no letter-note like C4/D#3 is found) \u8212- never as velocity/RR.\par}
+{\pard \ql \f0 \sa180 \li0 \fi0 If every file shares the exact same note (or no note at all), that's treated as a single instrument with only velocity/round-robin variation, mapped across the whole keyboard [0-127] rather than failing. If no note information exists at all, a dialog asks for a root note (default C3).\par}
+{\pard \ql \f0 \sa180 \li0 \fi0 Samples sharing the same note and velocity zone that differ only by their rr token get seq_position/seq_length opcodes (round-robin).\par}
+}
+]]></description>
+      </metadata>
+      <version name="0.5" author="dissofiddle" time="2026-12-13T15:45:12Z">
+        <source main="main">https://github.com/dissofiddle/rs5k_io/raw/8c7a8a04ec5d9853c3cad59e0e0f2fcc27618e2a/Sampler/multisamples_to_sfz.lua</source>
+      </version>
+    </reapack>
+    <reapack name="rs5k_to_sfz.lua" type="script" desc="Export ReaSamplOmatic5000 instances as SFZ file">
+      <metadata>
+        <description><![CDATA[{\rtf1\ansi\deff0{\fonttbl{\f0 \fswiss Helvetica;}{\f1 \fmodern Courier;}}
+{\colortbl;\red255\green0\blue0;\red0\green0\blue255;}
+\widowctrl\hyphauto
+
+{\pard \ql \f0 \sa180 \li0 \fi0 Scans all selected tracks for RS5k (ReaSamplOmatic5000) instances and writes a single SFZ file. All selected tracks' instances are always merged into one flat group \u8212- as if they had all been on a single track \u8212- regardless of note/velocity overlap between tracks. RS5k instances inside FX Containers are also collected into the same group. Exported opcodes: sample, lokey, hikey, pitch_keycenter, lovel, hivel, offset (if non-zero), end (if non-zero), loop_mode/loop_start/loop_end/loop_crossfade (if RS5k's loop is on), and when they differ from the defaults: volume and pan (RS5k instance + its REAPER track's volume/pan combined), amp_veltrack (always), transpose, tune, pitch_keytrack (=0 in "ignore note" mode), ampeg_attack, ampeg_decay, ampeg_sustain, ampeg_release, polyphony, bend_up/bend_down\par}
+{\pard \ql \f0 \sa180 \li0 \fi0 RS5k's loop has no separate loop-end parameter \u8212- it reuses the sample-end param, so loop_end always equals end when loop is on. Always exported as loop_mode=loop_continuous (RS5k has a single on/off loop toggle, no continuous/sustain distinction to tell apart).\par}
+{\pard \ql \f0 \sa180 \li0 \fi0 After choosing the output path, asks whether to save copies of the referenced sample files into a subfolder next to the SFZ (named after the SFZ's own basename, e.g. besh.sfz -> besh/) \u8212- makes the export self-contained and portable. Declining keeps the original behavior (paths written relative to the SFZ, using ../ when needed; absolute only across different drives).\par}
+}
+]]></description>
+      </metadata>
+      <version name="0.5" author="dissofiddle" time="2026-12-13T15:45:12Z">
+        <source main="main">https://github.com/dissofiddle/rs5k_io/raw/8c7a8a04ec5d9853c3cad59e0e0f2fcc27618e2a/Sampler/rs5k_to_sfz.lua</source>
+      </version>
+    </reapack>
+    <reapack name="sample_track_from_items.lua" type="script" desc="Render a VST track's note-named items and map them to a new RS5k track">
+      <metadata>
+        <description><![CDATA[{\rtf1\ansi\deff0{\fonttbl{\f0 \fswiss Helvetica;}{\f1 \fmodern Courier;}}
+{\colortbl;\red255\green0\blue0;\red0\green0\blue255;}
+\widowctrl\hyphauto
+
+{\pard \ql \f0 \sa180 \li0 \fi0 Automates "sample a VST instrument": select a track whose items are already placed and named by note (see the included track template), with a VST instrument loaded on it. This script:\par}
+{\pard \ql \f0 \sa0 \li360 \fi-360 1.\tx360\tab Renders every item on the selected track to audio ($track_$item filenames), using the same note/velocity/round-robin auto-detect as multisamples_to_rs5k.lua / multisamples_to_sfz.lua.\par}
+{\pard \ql \f0 \sa0 \li360 \fi-360 2.\tx360\tab Creates a new track directly below the sampled track and maps the rendered samples to RS5k instances on it.\par}
+{\pard \ql \f0 \sa0 \li360 \fi-360 3.\tx360\tab Writes a SFZ file next to the RS5k instances (same zones/opcodes as multisamples_to_sfz.lua) and saves the rendered samples alongside it in a subfolder named after the SFZ (besh.sfz -> besh/, always, no prompt) \u8212- the render output IS that subfolder, so no extra copy.\sa180\par}
+{\pard \ql \f0 \sa180 \li0 \fi0 Item insertion is NOT automated \u8212- place and name your MIDI items first (e.g. with a track template from track_templates/), then run this on that track.\par}
+{\pard \ql \f0 \sa180 \li0 \fi0 CAUTION \u8212- NOT YET VERIFIED IN REAL REAPER: RENDER_ACTION_ID below (the action that renders to disk using the settings this script configures, without opening the Render dialog) was found via web search, not confirmed against the real Action List. Before running this for real: Actions > Show action list, filter "render", find "Render project, using the most recent render settings" (or a "no dialog" / "auto-close" variant) and fix the constant below if it differs. If the ID is wrong, this script fails cleanly (the expected rendered files never appear, see render_items below) rather than silently doing the wrong thing.\par}
+}
+]]></description>
+      </metadata>
+      <version name="0.2" author="dissofiddle" time="2026-12-13T15:45:12Z">
+        <source main="main">https://github.com/dissofiddle/rs5k_io/raw/8c7a8a04ec5d9853c3cad59e0e0f2fcc27618e2a/Sampler/sample_track_from_items.lua</source>
+      </version>
+    </reapack>
+    <reapack name="sfz_to_rs5k.lua" type="script" desc="Import SFZ file as ReaSamplOmatic5000 instances">
+      <metadata>
+        <description><![CDATA[{\rtf1\ansi\deff0{\fonttbl{\f0 \fswiss Helvetica;}{\f1 \fmodern Courier;}}
+{\colortbl;\red255\green0\blue0;\red0\green0\blue255;}
+\widowctrl\hyphauto
+
+{\pard \ql \f0 \sa180 \li0 \fi0 Parses a SFZ file and creates one RS5k instance per region on the selected track. If the SFZ has multiple  sections, each group becomes an FX Container. Supported opcodes: sample, lokey, hikey, pitch_keycenter, lovel, hivel, offset, end, loop_mode, loop_start/loop_end (legacy loopstart/loopend accepted too), seq_position/seq_length (round-robin), loop_crossfade, volume, pan, amp_veltrack (missing = SFZ default 100: full velocity sensitivity), transpose, tune, pitch_keytrack (0 = "ignore note" mode), ampeg_attack, ampeg_decay, ampeg_sustain, ampeg_release, polyphony, bend_up/bend_down.\par}
+{\pard \ql \f0 \sa180 \li0 \fi0 seq_position/seq_length: regions sharing the same note and velocity zone become separate RS5k instances chained with a probability of 1/N, 1/(N-1)\u8230 ? 1, round-robin mode on and "filter played notes" on.\par}
+{\pard \ql \f0 \sa180 \li0 \fi0 loop_mode=loop_continuous or loop_sustain enables RS5k's loop (param 12) and sets loop start (param 23). RS5k has no separate loop-end parameter \u8212- it reuses the sample-end param (14), so loop_end overrides a plain 'end' opcode when loop is on. RS5k can't distinguish loop_continuous from loop_sustain (a single on/off toggle), so both map to the same behavior.\par}
+}
+]]></description>
+      </metadata>
+      <version name="0.4" author="dissofiddle" time="2026-12-13T15:45:12Z">
+        <source main="main">https://github.com/dissofiddle/rs5k_io/raw/8c7a8a04ec5d9853c3cad59e0e0f2fcc27618e2a/Sampler/sfz_to_rs5k.lua</source>
+      </version>
+    </reapack>
+  </category>
+  <category name="Sampler/utils">
+    <reapack name="export_selected_items_to_one_rs5k_on_velocity_layers.lua" type="script" desc="Export selected items to one RS5k instance as velocity layers">
+      <metadata>
+        <description><![CDATA[{\rtf1\ansi\deff0{\fonttbl{\f0 \fswiss Helvetica;}{\f1 \fmodern Courier;}}
+{\colortbl;\red255\green0\blue0;\red0\green0\blue255;}
+\widowctrl\hyphauto
+
+{\pard \ql \f0 \sa180 \li0 \fi0 Glues each selected audio item independently, then loads all resulting files as a FILE list in a single RS5k instance on the selected track. RS5k automatically distributes files across the full velocity range (0-127). Items are sorted by timeline position \u8212- arrange them soft to loud beforehand. Items are removed from the timeline after export (use Undo to revert).\par}
+}
+]]></description>
+      </metadata>
+      <version name="0.1" author="dissofiddle" time="2026-12-13T15:45:12Z">
+        <source main="main">https://github.com/dissofiddle/rs5k_io/raw/8c7a8a04ec5d9853c3cad59e0e0f2fcc27618e2a/Sampler/utils/export_selected_items_to_one_rs5k_on_velocity_layers.lua</source>
+      </version>
+    </reapack>
+  </category>
+</index>
