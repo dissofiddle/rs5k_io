@@ -1,6 +1,6 @@
 -- @description Map a drum kit folder to ReaSamplOmatic5000 instances
 -- @author dissofiddle
--- @version 0.5
+-- @version 0.6
 -- @about
 --   Scans a folder for drum samples, detects instrument type from filenames,
 --   and creates one RS5k instance per MIDI note.
@@ -413,6 +413,18 @@ local function default_folder()
   return read_reaper_ini('reaper_sexplorer', 'lastdir')
 end
 
+-- Ask for the sample folder: the system folder browser when js_ReaScriptAPI
+-- is installed, otherwise a text field. Returns ok, folder.
+local function ask_folder(title, caption)
+  if reaper.APIExists('JS_Dialog_BrowseForFolder') then
+    local rv, path = reaper.JS_Dialog_BrowseForFolder(title, default_folder())
+    if rv == 1 and path and path ~= '' then return true, path end
+    if rv == 0 then return false, '' end -- cancelled
+    -- rv == -1: the dialog failed, fall back to the text field
+  end
+  return reaper.GetUserInputs(title, 1, caption .. ':,extrawidth=500', default_folder())
+end
+
 -- ---------------------------------------------------------------------------
 -- Scan a folder for audio files (non-recursive)
 -- ---------------------------------------------------------------------------
@@ -498,8 +510,7 @@ local function main()
   local folder = get_media_explorer_folder()
 
   if not folder then
-    local ret, folder_input = reaper.GetUserInputs(
-      'Drumsamples → RS5k', 1, 'Drum kit folder path:,extrawidth=500', default_folder())
+    local ret, folder_input = ask_folder('Drumsamples → RS5k', 'Drum kit folder path')
     if not ret or folder_input == '' then return end
     folder = folder_input:match('^%s*(.-)%s*$')
   end

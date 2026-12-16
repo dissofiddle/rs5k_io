@@ -1,6 +1,6 @@
 -- @description Auto-map samples to ReaSamplOmatic5000 instances
 -- @author dissofiddle
--- @version 0.9
+-- @version 0.10
 -- @about
 --   Auto-detects note, velocity, and round-robin in filenames, with no
 --   separator required for the note (underscore, space, camelCase, or none).
@@ -818,6 +818,18 @@ local function default_folder()
   return read_reaper_ini('reaper_sexplorer', 'lastdir')
 end
 
+-- Ask for the sample folder: the system folder browser when js_ReaScriptAPI
+-- is installed, otherwise a text field. Returns ok, folder.
+local function ask_folder(title, caption)
+  if reaper.APIExists('JS_Dialog_BrowseForFolder') then
+    local rv, path = reaper.JS_Dialog_BrowseForFolder(title, default_folder())
+    if rv == 1 and path and path ~= '' then return true, path end
+    if rv == 0 then return false, '' end -- cancelled
+    -- rv == -1: the dialog failed, fall back to the text field
+  end
+  return reaper.GetUserInputs(title, 1, caption .. ':,extrawidth=500', default_folder())
+end
+
 local function scan_folder(folder)
   local files, i = {}, 0
   while true do
@@ -845,8 +857,7 @@ local function main()
   -- 1. Get files
   local files, me_err = get_media_explorer_files()
   if not files then
-    local ret, folder_input = reaper.GetUserInputs(
-      'Multisamples → RS5k', 1, 'Sample folder path:,extrawidth=500', default_folder())
+    local ret, folder_input = ask_folder('Multisamples → RS5k', 'Sample folder path')
     if not ret or folder_input == '' then return end
     folder_input = folder_input:match('^%s*(.-)%s*$'):gsub('[/\\]$','')
     reaper.SetExtState('rs5k_automap', 'last_folder', folder_input, true)

@@ -1,6 +1,6 @@
 -- @description Import SFZ file as ReaSamplOmatic5000 instances
 -- @author dissofiddle
--- @version 0.4
+-- @version 0.5
 -- @about
 --   Parses a SFZ file and creates one RS5k instance per region on the selected track.
 --   If the SFZ has multiple <group> sections, each group becomes an FX Container.
@@ -276,6 +276,52 @@ end
 -- ---------------------------------------------------------------------------
 local LOOP_START_MAX_S = 30
 
+-- ---------------------------------------------------------------------------
+-- Region ranges, with the inconsistencies of hand-written SFZ smoothed out
+-- ---------------------------------------------------------------------------
+-- Note range: key= sets both ends; inverted ranges are put back in order.
+local function key_range(r)
+  local lokey = note_name_to_midi(r['lokey'] or r['key'] or '0') or 0
+  local hikey = note_name_to_midi(r['hikey'] or r['key'] or '127') or 127
+  if r['key'] then local k = note_name_to_midi(r['key']) or 60; lokey, hikey = k, k end
+  if lokey > hikey then lokey, hikey = hikey, lokey end
+  return lokey, hikey
+end
+
+-- Root note: pitch_keycenter, else key= / a single-note zone, else SFZ's
+-- default (60).
+local function keycenter(r, lokey, hikey)
+  local kc = note_name_to_midi(r['pitch_keycenter'] or '')
+  if kc then return kc end
+  if r['key'] or lokey == hikey then return lokey end
+  return 60
+end
+
+-- Velocity range (SFZ 1..127), inverted ranges put back in order.
+local function vel_range(r)
+  local lovel = tonumber(r['lovel']) or 0
+  local hivel = tonumber(r['hivel']) or 127
+  if lovel > hivel then lovel, hivel = hivel, lovel end
+  return lovel, hivel
+end
+
+-- A FILE list instance has one set of parameters for all its files, so
+-- velocity layers are only merged when they differ by sample and velocity.
+local FILELIST_FREE = { sample = true, lovel = true, hivel = true }
+local function same_settings(regions)
+  local ref = regions[1]
+  for i = 2, #regions do
+    local r = regions[i]
+    for k, v in pairs(ref) do
+      if not FILELIST_FREE[k] and r[k] ~= v then return false end
+    end
+    for k in pairs(r) do
+      if not FILELIST_FREE[k] and ref[k] == nil then return false end
+    end
+  end
+  return true
+end
+
 local function clamp01(x) return math.max(0, math.min(1, x)) end
 
 -- Value used when a region has no amp_veltrack: the SFZ standard default
@@ -318,7 +364,11 @@ local function apply_extra_opcodes(track, fx, region)
 
   if n('polyphony') then set(8, (math.max(1, math.min(64, n('polyphony'))) - 1) / 63) end
   if n('ampeg_attack') then set(9, n('ampeg_attack') * 1000 / 2000) end
-  if n('ampeg_decay') then set(24, (n('ampeg_decay') * 1000 - 10) / 14990) end
+  if n('ampeg_decay') then
+    set(24, (n('ampeg_decay') * 1000 - 10) / 14990)
+  elseif n('ampeg_sustain') then
+    set(24, 0) -- SFZ's default decay is 0: shortest RS5k decay (10 ms)
+  end
   if n('ampeg_sustain') then set(25, math.max(0, math.min(100, n('ampeg_sustain'))) / 100 / 2) end
 
   local rel = n('ampeg_release')
@@ -357,22 +407,20 @@ local function add_rs5k_filelist_from_regions(track, add_fx_fn, regions, sfz_dir
   reaper.TrackFX_SetNamedConfigParm(track, rs5k, 'MODE', 2)
 
   local r1 = regions[1]
-  local lokey = note_name_to_midi(r1['lokey'] or r1['key'] or '0') or 0
-  local hikey = note_name_to_midi(r1['hikey'] or r1['key'] or '127') or 127
-  if r1['key'] then local k = note_name_to_midi(r1['key']) or 60; lokey, hikey = k, k end
+  local lokey, hikey = key_range(r1)
 
   reaper.TrackFX_SetParamNormalized(track, rs5k, 3, lokey / 127)
   reaper.TrackFX_SetParamNormalized(track, rs5k, 4, hikey / 127)
 
-  local pitch_keycenter = note_name_to_midi(r1['pitch_keycenter'] or '') or lokey
+  local pitch_keycenter = keycenter(r1, lokey, hikey)
   local function pitch_norm(note)
     return (math.max(-80, math.min(80, note - pitch_keycenter)) + 80) / 160
   end
   reaper.TrackFX_SetParamNormalized(track, rs5k, 5, pitch_norm(lokey))
   reaper.TrackFX_SetParamNormalized(track, rs5k, 6, pitch_norm(hikey))
 
-  local lovel = tonumber(r1['lovel']) or 0
-  local hivel = tonumber(regions[#regions]['hivel']) or 127
+  local lovel = vel_range(r1)
+  local _, hivel = vel_range(regions[#regions])
   reaper.TrackFX_SetParamNormalized(track, rs5k, 17, lovel / 127)
   reaper.TrackFX_SetParamNormalized(track, rs5k, 18, hivel / 127)
 
@@ -399,7 +447,13 @@ local function add_rs5k_filelist_from_regions(track, add_fx_fn, regions, sfz_dir
   local end_smp         = tonumber(r1['end'])
   local loop_start_smp = is_loop and tonumber(r1['loop_start'] or r1['loopstart']) or nil
   local loop_end_smp     = is_loop and tonumber(r1['loop_end']   or r1['loopend'])   or nil
+  -- Inverted loop points: put back in order
+  if loop_start_smp and loop_end_smp and loop_end_smp < loop_start_smp then
+    loop_start_smp, loop_end_smp = loop_end_smp, loop_start_smp
+  end
   if loop_end_smp then end_smp = loop_end_smp end
+  -- An end before the start would make RS5k play backwards: ignore it
+  if end_smp and offset_smp and end_smp <= offset_smp then end_smp = nil end
 
   if (offset_smp and offset_smp > 0) or (end_smp and end_smp > 0) or loop_start_smp then
     local sample = r1['sample']
@@ -414,10 +468,10 @@ local function add_rs5k_filelist_from_regions(track, add_fx_fn, regions, sfz_dir
           local total = math.floor(dur * sr + 0.5)
           if total > 0 then
             if offset_smp and offset_smp > 0 then
-              reaper.TrackFX_SetParamNormalized(track, rs5k, 13, offset_smp / total)
+              reaper.TrackFX_SetParamNormalized(track, rs5k, 13, clamp01(offset_smp / total))
             end
             if end_smp and end_smp > 0 then
-              reaper.TrackFX_SetParamNormalized(track, rs5k, 14, end_smp / total)
+              reaper.TrackFX_SetParamNormalized(track, rs5k, 14, clamp01(end_smp / total))
             end
             if loop_start_smp then
               -- Param 23 is a time (0..30 s) counted from the sample start offset
@@ -464,19 +518,12 @@ local function add_rs5k_from_region(track, add_fx_fn, region, sfz_dir)
   end
 
   -- Note range
-  local lokey = note_name_to_midi(region['lokey'] or region['key'] or '0') or 0
-  local hikey = note_name_to_midi(region['hikey'] or region['key'] or '127') or 127
-  -- 'key' sets both lokey and hikey to a single note
-  if region['key'] then
-    local k = note_name_to_midi(region['key']) or 60
-    lokey, hikey = k, k
-  end
+  local lokey, hikey = key_range(region)
   reaper.TrackFX_SetParamNormalized(track, rs5k, 3, lokey / 127)
   reaper.TrackFX_SetParamNormalized(track, rs5k, 4, hikey / 127)
 
   -- Velocity range (SFZ: 1-127; RS5k normalized)
-  local lovel = tonumber(region['lovel']) or 0
-  local hivel = tonumber(region['hivel']) or 127
+  local lovel, hivel = vel_range(region)
   reaper.TrackFX_SetParamNormalized(track, rs5k, 17, lovel / 127)
   reaper.TrackFX_SetParamNormalized(track, rs5k, 18, hivel / 127)
 
@@ -486,7 +533,7 @@ local function add_rs5k_from_region(track, add_fx_fn, region, sfz_dir)
   -- For a single-note zone (lokey==hikey==pitch_keycenter) pitch offset = 0.
   -- For a chromatic zone the offset is (pitch_keycenter - lokey) so that the
   -- sample sounds in tune when the played note equals pitch_keycenter.
-  local pitch_keycenter = note_name_to_midi(region['pitch_keycenter'] or '') or lokey
+  local pitch_keycenter = keycenter(region, lokey, hikey)
 
   -- Param 7 = MIDI channel filter → do not touch.
 
@@ -518,7 +565,13 @@ local function add_rs5k_from_region(track, add_fx_fn, region, sfz_dir)
   local end_smp         = tonumber(region['end'])
   local loop_start_smp = is_loop and tonumber(region['loop_start'] or region['loopstart']) or nil
   local loop_end_smp     = is_loop and tonumber(region['loop_end']   or region['loopend'])   or nil
+  -- Inverted loop points: put back in order
+  if loop_start_smp and loop_end_smp and loop_end_smp < loop_start_smp then
+    loop_start_smp, loop_end_smp = loop_end_smp, loop_start_smp
+  end
   if loop_end_smp then end_smp = loop_end_smp end
+  -- An end before the start would make RS5k play backwards: ignore it
+  if end_smp and offset_smp and end_smp <= offset_smp then end_smp = nil end
 
   if (offset_smp and offset_smp > 0) or (end_smp and end_smp > 0) or loop_start_smp then
     local sample = region['sample']
@@ -533,10 +586,10 @@ local function add_rs5k_from_region(track, add_fx_fn, region, sfz_dir)
           local total = math.floor(dur * sr + 0.5)
           if total > 0 then
             if offset_smp and offset_smp > 0 then
-              reaper.TrackFX_SetParamNormalized(track, rs5k, 13, offset_smp / total)
+              reaper.TrackFX_SetParamNormalized(track, rs5k, 13, clamp01(offset_smp / total))
             end
             if end_smp and end_smp > 0 then
-              reaper.TrackFX_SetParamNormalized(track, rs5k, 14, end_smp / total)
+              reaper.TrackFX_SetParamNormalized(track, rs5k, 14, clamp01(end_smp / total))
             end
             if loop_start_smp then
               -- Param 23 is a time (0..30 s) counted from the sample start offset
@@ -640,9 +693,7 @@ local function main()
     -- Group regions by note zone to detect FILE list opportunities
     local zone_map, zone_order = {}, {}
     for _, region in ipairs(group.regions) do
-      local lokey = note_name_to_midi(region['lokey'] or region['key'] or '0') or 0
-      local hikey = note_name_to_midi(region['hikey'] or region['key'] or '127') or 127
-      if region['key'] then local k = note_name_to_midi(region['key']) or 60; lokey, hikey = k, k end
+      local lokey, hikey = key_range(region)
       local zk = lokey .. '-' .. hikey
       if not zone_map[zk] then
         zone_map[zk] = { regions = {} }
@@ -702,7 +753,7 @@ local function main()
         for _, r in ipairs(singles) do
           table.insert(hivel_vals, tonumber(r['hivel']) or 127)
         end
-        if is_layer_mode(hivel_vals) or is_balanced(hivel_vals) then
+        if (is_layer_mode(hivel_vals) or is_balanced(hivel_vals)) and same_settings(singles) then
           add_rs5k_filelist_from_regions(track, add_fx_fn, singles, sfz_dir)
         else
           for _, region in ipairs(singles) do

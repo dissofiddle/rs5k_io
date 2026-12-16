@@ -1,6 +1,6 @@
 -- @description Create SFZ from samples (auto-detect note/velocity/round-robin)
 -- @author dissofiddle
--- @version 0.5
+-- @version 0.6
 -- @about
 --   Detects note, velocity, and round-robin in filenames (no separator
 --   required for the note), computes zones, and writes a SFZ file directly.
@@ -589,6 +589,18 @@ local function default_folder()
   return read_reaper_ini('reaper_sexplorer', 'lastdir')
 end
 
+-- Ask for the sample folder: the system folder browser when js_ReaScriptAPI
+-- is installed, otherwise a text field. Returns ok, folder.
+local function ask_folder(title, caption)
+  if reaper.APIExists('JS_Dialog_BrowseForFolder') then
+    local rv, path = reaper.JS_Dialog_BrowseForFolder(title, default_folder())
+    if rv == 1 and path and path ~= '' then return true, path end
+    if rv == 0 then return false, '' end -- cancelled
+    -- rv == -1: the dialog failed, fall back to the text field
+  end
+  return reaper.GetUserInputs(title, 1, caption .. ':,extrawidth=500', default_folder())
+end
+
 local function scan_folder(folder)
   local files, i = {}, 0
   while true do
@@ -745,8 +757,7 @@ local function main()
   -- 1. Get files
   local files, me_err = get_media_explorer_files()
   if not files then
-    local ret, folder_input = reaper.GetUserInputs(
-      'Multisamples → SFZ', 1, 'Sample folder path:,extrawidth=500', default_folder())
+    local ret, folder_input = ask_folder('Multisamples → SFZ', 'Sample folder path')
     if not ret or folder_input == '' then return end
     folder_input = folder_input:match('^%s*(.-)%s*$'):gsub('[/\\]$', '')
     reaper.SetExtState('rs5k_automap', 'last_folder', folder_input, true)
