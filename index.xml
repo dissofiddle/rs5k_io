@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<index version="1" name="rs5k_io" commit="8c7a8a04ec5d9853c3cad59e0e0f2fcc27618e2a">
+<index version="1" name="rs5k_io" commit="e22fc7e226cc0103e461da09488cd2fb55bfeae6">
   <category name="Sampler">
     <reapack name="add_master_rs5k.lua" type="script" desc="Add a master RS5k instance to control ADSR of all RS5k on selected track">
       <metadata>
@@ -34,6 +34,9 @@
       <version name="0.5" author="dissofiddle" time="2026-12-13T15:45:12Z">
         <source main="main">https://github.com/dissofiddle/rs5k_io/raw/8c7a8a04ec5d9853c3cad59e0e0f2fcc27618e2a/Sampler/drumsamples_to_rs5k.lua</source>
       </version>
+      <version name="0.6" author="dissofiddle" time="2026-12-16T11:40:17Z">
+        <source main="main">https://github.com/dissofiddle/rs5k_io/raw/e22fc7e226cc0103e461da09488cd2fb55bfeae6/Sampler/drumsamples_to_rs5k.lua</source>
+      </version>
     </reapack>
     <reapack name="drumsamples_to_sfz.lua" type="script" desc="Create SFZ from drum kit samples">
       <metadata>
@@ -51,6 +54,9 @@
       </metadata>
       <version name="0.4" author="dissofiddle" time="2026-12-13T15:45:12Z">
         <source main="main">https://github.com/dissofiddle/rs5k_io/raw/8c7a8a04ec5d9853c3cad59e0e0f2fcc27618e2a/Sampler/drumsamples_to_sfz.lua</source>
+      </version>
+      <version name="0.5" author="dissofiddle" time="2026-12-16T11:40:17Z">
+        <source main="main">https://github.com/dissofiddle/rs5k_io/raw/e22fc7e226cc0103e461da09488cd2fb55bfeae6/Sampler/drumsamples_to_sfz.lua</source>
       </version>
     </reapack>
     <reapack name="multisamples_to_rs5k.lua" type="script" desc="Auto-map samples to ReaSamplOmatic5000 instances">
@@ -71,6 +77,9 @@
       <version name="0.9" author="dissofiddle" time="2026-12-13T15:45:12Z">
         <source main="main">https://github.com/dissofiddle/rs5k_io/raw/8c7a8a04ec5d9853c3cad59e0e0f2fcc27618e2a/Sampler/multisamples_to_rs5k.lua</source>
       </version>
+      <version name="0.10" author="dissofiddle" time="2026-12-16T11:40:17Z">
+        <source main="main">https://github.com/dissofiddle/rs5k_io/raw/e22fc7e226cc0103e461da09488cd2fb55bfeae6/Sampler/multisamples_to_rs5k.lua</source>
+      </version>
     </reapack>
     <reapack name="multisamples_to_sfz.lua" type="script" desc="Create SFZ from samples (auto-detect note/velocity/round-robin)">
       <metadata>
@@ -88,6 +97,9 @@
       </metadata>
       <version name="0.5" author="dissofiddle" time="2026-12-13T15:45:12Z">
         <source main="main">https://github.com/dissofiddle/rs5k_io/raw/8c7a8a04ec5d9853c3cad59e0e0f2fcc27618e2a/Sampler/multisamples_to_sfz.lua</source>
+      </version>
+      <version name="0.6" author="dissofiddle" time="2026-12-16T11:40:17Z">
+        <source main="main">https://github.com/dissofiddle/rs5k_io/raw/e22fc7e226cc0103e461da09488cd2fb55bfeae6/Sampler/multisamples_to_sfz.lua</source>
       </version>
     </reapack>
     <reapack name="rs5k_to_sfz.lua" type="script" desc="Export ReaSamplOmatic5000 instances as SFZ file">
@@ -139,6 +151,9 @@
       </metadata>
       <version name="0.4" author="dissofiddle" time="2026-12-13T15:45:12Z">
         <source main="main">https://github.com/dissofiddle/rs5k_io/raw/8c7a8a04ec5d9853c3cad59e0e0f2fcc27618e2a/Sampler/sfz_to_rs5k.lua</source>
+      </version>
+      <version name="0.5" author="dissofiddle" time="2026-12-16T11:40:17Z">
+        <source main="main">https://github.com/dissofiddle/rs5k_io/raw/e22fc7e226cc0103e461da09488cd2fb55bfeae6/Sampler/sfz_to_rs5k.lua</source>
       </version>
     </reapack>
   </category>
